@@ -22,5 +22,7 @@ COPY tracker ./tracker
 # from the internet can't fake their IP or https; uvicorn reads this variable.
 ENV FORWARDED_ALLOW_IPS="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
 
-# Default command (the web); worker and migrate override it in docker-compose.
-CMD ["uvicorn", "tracker.web.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Default command (the web); worker and migrate override it in docker-compose. Listens on
+# $PORT when the host sets one (Heroku, Render…), else 8000; exec keeps uvicorn PID 1 so it
+# gets the stop signal.
+CMD ["sh", "-c", "exec uvicorn tracker.web.app:app --host 0.0.0.0 --port ${PORT:-8000}"]

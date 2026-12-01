@@ -10,6 +10,10 @@ Collects on a schedule, mirrors the creatives, keeps the full history, and shows
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/kalilfagundes/meta-ads-competitor-tracker)
+[![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/kalilfagundes/meta-ads-competitor-tracker)
+[![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/kalilfagundes/meta-ads-competitor-tracker/tree/main)
+
 <img src="docs/images/meta-ads-competitor-tracking.png" alt="The Ads screen: each competitor's longest-running ads above the filterable library" width="900">
 
 </div>
@@ -69,6 +73,33 @@ editors, strategists) use it to answer questions like:
   default country and interface language.
 - **English, Español, Português.** Picked from the browser in the wizard and changeable in
   Settings.
+
+## Deploy in one click
+
+Run it on a cloud platform without touching a terminal. Each button builds the `Dockerfile` and
+sets up the web app, the collection worker, a managed Postgres and the migrations. Media goes to
+an S3-compatible bucket of yours (Cloudflare R2, AWS S3, DigitalOcean Spaces…): have its keys
+ready.
+
+<p align="center">
+  <a href="https://render.com/deploy?repo=https://github.com/kalilfagundes/meta-ads-competitor-tracker"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="32"></a>
+  &nbsp;
+  <a href="https://www.heroku.com/deploy?template=https://github.com/kalilfagundes/meta-ads-competitor-tracker"><img src="https://www.herokucdn.com/deploy/button.svg" alt="Deploy to Heroku" height="32"></a>
+  &nbsp;
+  <a href="https://cloud.digitalocean.com/apps/new?repo=https://github.com/kalilfagundes/meta-ads-competitor-tracker/tree/main"><img src="https://www.deploytodo.com/do-btn-blue.svg" alt="Deploy to DigitalOcean" height="32"></a>
+  &nbsp;
+  <a href="docs/deploy.md#coolify"><img src="https://img.shields.io/badge/Deploy%20on-Coolify-6B16ED?style=for-the-badge&logo=coolify&logoColor=white" alt="Deploy on Coolify" height="32"></a>
+</p>
+
+| Platform | What you get | Notes |
+| -------- | ------------ | ----- |
+| **Render** | Web + worker + Postgres | Smallest paid plans (workers have no free tier) |
+| **Heroku** | Web + worker dynos + Heroku Postgres | Basic dynos; migrations in the release phase |
+| **DigitalOcean** | Web + worker + migration job + dev Postgres | Pairs with DigitalOcean Spaces for media |
+| **Coolify** | The full `docker-compose.yml`, bundled Postgres and Garage included | Your own server; no bucket needed |
+
+Step-by-step for each one, where to find the setup code afterwards, and why Vercel-style
+serverless hosts can't run it: [`docs/deploy.md`](docs/deploy.md).
 
 ## Quick start
 

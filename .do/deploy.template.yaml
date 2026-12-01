@@ -1,0 +1,79 @@
+# DigitalOcean App Platform: the "Deploy to DO" button in the README reads this file.
+# Web + worker from the repo's Dockerfile, a migration job before each deploy, a dev
+# Postgres, and media in an S3-compatible bucket you bring (DigitalOcean Spaces works).
+# See docs/deploy.md.
+spec:
+  name: meta-ads-tracker
+  services:
+    - name: web
+      dockerfile_path: Dockerfile
+      git:
+        repo_clone_url: https://github.com/kalilfagundes/meta-ads-competitor-tracker.git
+        branch: main
+      http_port: 8000
+      instance_count: 1
+      instance_size_slug: apps-s-1vcpu-1gb
+      health_check:
+        http_path: /robots.txt
+      envs:
+        - key: DATABASE_URL
+          scope: RUN_TIME
+          value: ${db.DATABASE_URL}
+        # Left empty: the form asks for them. SESSION_SECRET needs 32+ characters.
+        - key: SESSION_SECRET
+          scope: RUN_TIME
+          type: SECRET
+        - key: SETUP_TOKEN
+          scope: RUN_TIME
+          type: SECRET
+  workers:
+    - name: worker
+      dockerfile_path: Dockerfile
+      git:
+        repo_clone_url: https://github.com/kalilfagundes/meta-ads-competitor-tracker.git
+        branch: main
+      run_command: python -m tracker.worker.scheduler
+      instance_count: 1
+      instance_size_slug: apps-s-1vcpu-1gb
+      envs:
+        - key: DATABASE_URL
+          scope: RUN_TIME
+          value: ${db.DATABASE_URL}
+  jobs:
+    - name: migrate
+      kind: PRE_DEPLOY
+      dockerfile_path: Dockerfile
+      git:
+        repo_clone_url: https://github.com/kalilfagundes/meta-ads-competitor-tracker.git
+        branch: main
+      run_command: python -m tracker.bootstrap
+      instance_size_slug: apps-s-1vcpu-0.5gb
+      envs:
+        - key: DATABASE_URL
+          scope: RUN_TIME
+          value: ${db.DATABASE_URL}
+  databases:
+    - name: db
+      engine: PG
+      version: "16"
+      production: false
+  # App-wide: the bucket for the mirrored media, shared by web, worker and migrate.
+  envs:
+    - key: S3_ENDPOINT
+      scope: RUN_TIME
+      value: https://nyc3.digitaloceanspaces.com
+    - key: S3_BUCKET
+      scope: RUN_TIME
+      value: ads-media
+    - key: S3_REGION
+      scope: RUN_TIME
+      value: us-east-1
+    - key: S3_ACCESS_KEY_ID
+      scope: RUN_TIME
+      type: SECRET
+    - key: S3_SECRET_ACCESS_KEY
+      scope: RUN_TIME
+      type: SECRET
+    - key: S3_FORCE_PATH_STYLE
+      scope: RUN_TIME
+      value: "false"

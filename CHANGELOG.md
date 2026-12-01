@@ -9,6 +9,9 @@ breaking changes; they are always listed here.
 
 ### Added
 
+- **One-click deploy** to Render, Heroku and DigitalOcean App Platform (buttons in the README;
+  `render.yaml`, `app.json` + `heroku.yml`, `.do/deploy.template.yaml`), and a Coolify guide.
+  See `docs/deploy.md`.
 - **Filter by several companies** in the ads library and the landing pages view (and their CSV
   exports): the Company filter is a list of checkboxes.
 - **Add a company with its first Page** in one go: the new-company form in Settings takes a

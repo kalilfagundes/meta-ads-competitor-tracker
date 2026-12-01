@@ -1,0 +1,46 @@
+{
+  "name": "Meta Ads Competitor Tracker",
+  "description": "Self-hosted tracker for your competitors' ads in the Meta Ad Library: scheduled collection, mirrored creatives, full history.",
+  "repository": "https://github.com/kalilfagundes/meta-ads-competitor-tracker",
+  "keywords": ["meta", "facebook", "ads", "ad-library", "competitor-analysis", "fastapi", "python"],
+  "stack": "container",
+  "formation": {
+    "web": { "quantity": 1, "size": "basic" },
+    "worker": { "quantity": 1, "size": "basic" }
+  },
+  "addons": [
+    { "plan": "heroku-postgresql:essential-0" }
+  ],
+  "env": {
+    "SESSION_SECRET": {
+      "description": "Signs the login cookie. Generated for you.",
+      "generator": "secret"
+    },
+    "SETUP_TOKEN": {
+      "description": "Code the setup wizard asks before creating the administrator. Generated for you: find it in Settings > Config Vars.",
+      "generator": "secret"
+    },
+    "S3_ENDPOINT": {
+      "description": "S3-compatible endpoint for the mirrored media, e.g. https://<account-id>.r2.cloudflarestorage.com (leave empty for AWS S3).",
+      "required": false
+    },
+    "S3_BUCKET": {
+      "description": "Bucket name. Created on the first deploy if it doesn't exist; it doesn't need to be public.",
+      "value": "ads-media"
+    },
+    "S3_REGION": {
+      "description": "Bucket region: auto on Cloudflare R2, e.g. us-east-1 on AWS S3.",
+      "value": "auto"
+    },
+    "S3_ACCESS_KEY_ID": {
+      "description": "Access key of the bucket."
+    },
+    "S3_SECRET_ACCESS_KEY": {
+      "description": "Secret key of the bucket."
+    },
+    "S3_FORCE_PATH_STYLE": {
+      "description": "true for MinIO/Garage, false for R2 and AWS S3.",
+      "value": "false"
+    }
+  }
+}

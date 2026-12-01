@@ -1,0 +1,14 @@
+# Heroku container build: the "Deploy to Heroku" button (app.json) uses this file.
+# One image from the Dockerfile for the web and the worker; migrations run in the release
+# phase, before each new release goes live. See docs/deploy.md.
+# The web dyno uses the Dockerfile's CMD, which listens on Heroku's $PORT.
+build:
+  docker:
+    web: Dockerfile
+    worker: Dockerfile
+release:
+  image: web
+  command:
+    - python -m tracker.bootstrap
+run:
+  worker: python -m tracker.worker.scheduler

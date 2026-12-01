@@ -1,0 +1,77 @@
+# Render Blueprint: the "Deploy to Render" button in the README reads this file.
+# Web + worker from the repo's Dockerfile, a managed Postgres, and media in an S3-compatible
+# bucket you bring (Cloudflare R2, AWS S3, Backblaze B2…): Render has no object storage.
+# See docs/deploy.md.
+
+services:
+  - type: web
+    name: tracker-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # Pre-deploy commands need a paid instance.
+    plan: 0.5c-512mb
+    # A copy made from the button shouldn't redeploy on every push to this repo.
+    autoDeployTrigger: "off"
+    healthCheckPath: /robots.txt
+    # Migrations + bucket before each deploy goes live (the compose `migrate` service).
+    preDeployCommand: python -m tracker.bootstrap
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tracker-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      # The code the setup wizard asks before creating the admin: copy it from this
+      # service's Environment tab.
+      - key: SETUP_TOKEN
+        generateValue: true
+      # The bucket for the mirrored media. Render asks for these on the first deploy.
+      - key: S3_ENDPOINT          # e.g. https://<account-id>.r2.cloudflarestorage.com (empty for AWS S3)
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION            # "auto" on R2, e.g. us-east-1 on AWS
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: "false"
+
+  - type: worker
+    name: tracker-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m tracker.worker.scheduler
+    # Workers have no free plan.
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tracker-db
+          property: connectionString
+      # Same bucket as the web service (Render asks for each service's values).
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: "false"
+
+databases:
+  - name: tracker-db
+    databaseName: tracker
+    user: tracker
+    plan: 0.1c-256mb
+    postgresMajorVersion: "16"
