@@ -5,18 +5,18 @@
 
 # Database: schema migrations + driver
 alembic==1.20.1
-SQLAlchemy==2.1.9
-psycopg[binary]==3.3.9
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
 python-dotenv==1.2.4
 
 # Object storage (any S3-compatible endpoint: Garage / AWS S3 / Cloudflare R2 / …)
-boto3==1.44.13
+boto3==1.45.5
 
 # Web app
-fastapi==0.165.0
-uvicorn[standard]==0.55.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
 jinja2==3.1.6
-python-multipart==0.0.34
+python-multipart==0.0.37
 httpx==0.29.0
 # Interface translations (reads the .po catalogs in tracker/locale; country names)
 Babel==2.19.0
