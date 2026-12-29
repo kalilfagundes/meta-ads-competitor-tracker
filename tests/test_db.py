@@ -1221,3 +1221,86 @@ def test_a_partial_run_leaves_the_ads_it_did_not_see(seeded, db, monkeypatch):
     _, progress = collector.run_collection(make_apify=lambda token: partial)
     assert progress.total == 1 and progress.errors == 0
     assert db.execute(active).fetchone()["n"] == 3
+
+
+# ── One copy of each mirrored file ──────────────────────────────────────────
+
+@pytest.fixture
+def bucket(monkeypatch):
+    """An in-memory bucket (key -> bytes) behind `tracker.storage`."""
+    from tracker import storage
+
+    objects: dict[str, bytes] = {}
+
+    class Stored:
+        def __init__(self, body):
+            self.body = body
+
+        def chunks(self, size):
+            yield self.body
+
+    monkeypatch.setattr(storage, "open_object",
+                        lambda key: Stored(objects[key]) if key in objects else None)
+    monkeypatch.setattr(storage, "key_exists", lambda key: key in objects)
+    monkeypatch.setattr(storage, "copy_object", lambda src, dst: objects.update({dst: objects[src]}))
+    monkeypatch.setattr(storage, "delete_object", objects.pop)
+    monkeypatch.setattr(storage, "list_objects",
+                        lambda prefix: [(k, len(v)) for k, v in objects.items() if k.startswith(prefix)])
+    return objects
+
+
+def _videos_with_a_copy_each(db, bucket):
+    """Three creatives: two with copies of the same video, one whose object is gone."""
+    ids = [r["id"] for r in db.execute("SELECT id FROM creatives ORDER BY id LIMIT 3").fetchall()]
+    db.execute("""UPDATE creatives SET media_image_key = NULL, media_video_key = NULL,
+                      media_thumb_key = NULL""")
+    for i, creative_id in enumerate(ids):
+        db.execute("UPDATE creatives SET media_video_key = %s WHERE id = %s",
+                   (f"ads/{i}/x_video.mp4", creative_id))
+    db.commit()
+    bucket.update({"ads/0/x_video.mp4": b"same", "ads/1/x_video.mp4": b"same",
+                   "ads/9/removed_ad.mp4": b"unused"})
+    return lambda: [db.execute("SELECT media_video_key AS k FROM creatives WHERE id = %s",
+                               (i,)).fetchone()["k"] for i in ids]
+
+
+def test_dedupe_media_only_reports_by_default(seeded, db, bucket):
+    from tracker import dedupe_media
+
+    keys = _videos_with_a_copy_each(db, bucket)
+    rows, objects = keys(), dict(bucket)
+    assert dedupe_media.dedupe(db) == (2, 1, 8, 4, 1)      # files, distinct, bytes, repeated, missing
+    assert keys() == rows and bucket == objects
+
+
+def test_dedupe_media_points_the_rows_at_one_copy_then_deletes_the_rest(seeded, db, bucket):
+    from tracker import dedupe_media
+
+    keys = _videos_with_a_copy_each(db, bucket)
+    before = dict(bucket)
+    dedupe_media.dedupe(db, apply=True)
+    first, second, gone = keys()
+    assert first == second and bucket[first] == b"same"
+    assert gone == "ads/2/x_video.mp4"                     # nothing to share: left as it was
+    assert before.items() <= bucket.items()                # nothing deleted yet
+    assert dedupe_media.dedupe(db, apply=True).files == 0  # running it again is harmless
+
+    bucket["ads/2/x_video.mp4"] = b"back"                  # still in use, so it stays
+    assert dedupe_media.delete_unused(db) == (3, 14)
+    assert bucket == {first: b"same", "ads/2/x_video.mp4": b"back"}
+
+
+def test_dedupe_media_refuses_to_write_while_the_worker_runs(seeded, db, bucket):
+    from tracker import dedupe_media
+    from tracker.worker.scheduler import WorkerLock
+
+    keys = _videos_with_a_copy_each(db, bucket)
+    rows, objects = keys(), dict(bucket)
+    worker = WorkerLock()
+    assert worker.try_take()
+    try:
+        assert dedupe_media.main(["--apply"]) == dedupe_media.main(["--delete"]) == 1
+        assert keys() == rows and bucket == objects
+        assert dedupe_media.main([]) == 0                  # the report changes nothing
+    finally:
+        worker.release()
