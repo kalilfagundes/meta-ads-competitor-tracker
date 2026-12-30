@@ -12,6 +12,7 @@ The setup script and `docker compose up -d` cover the usual install. This guide 
 - [Running without Docker](#running-without-docker)
 - [Backups](#backups)
 - [Upgrading](#upgrading)
+- [Freeing space taken by repeated media](#freeing-space-taken-by-repeated-media)
 
 ## The .env file
 
@@ -214,3 +215,24 @@ docker compose up -d --build
 ```
 
 The `migrate` service applies any new database migrations before `web` and `worker` start.
+
+## Freeing space taken by repeated media
+
+Each image and video is stored once, however many ads use it. Versions up to 0.1.0 kept a copy per
+ad; those copies stay in the bucket until you remove them:
+
+```bash
+docker compose run --rm worker python -m tracker.dedupe_media            # only report the space
+
+docker compose stop worker
+docker compose run --rm worker python -m tracker.dedupe_media --apply    # share one copy of each file
+docker compose run --rm worker python -m tracker.dedupe_media --delete   # delete the old copies
+docker compose start worker
+```
+
+The first two steps read every file once, which can take a while. `--apply` deletes nothing, so you
+can check the app before running `--delete`.
+
+`--delete` can't be undone. It removes everything under `ads/` and `pages/` in the bucket that this
+database doesn't use, so don't run it if another instance shares the bucket. A database backup made
+before `--apply` refers to the old copies: after `--delete`, restoring it leaves that media missing.

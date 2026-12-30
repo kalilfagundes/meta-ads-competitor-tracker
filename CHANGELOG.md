@@ -42,6 +42,10 @@ breaking changes; they are always listed here.
 
 ### Changed
 
+- **Each image and video is stored once**, however many ads use it: files are named after their
+  content, and one that is already in the bucket isn't uploaded again. For media stored before,
+  `python -m tracker.dedupe_media` reports the space copies take and can free it. See
+  [`docs/configuration.md`](docs/configuration.md#freeing-space-taken-by-repeated-media).
 - The landing pages view's intro and the hint under the Apify token field are shorter; the help
   page still names the Actor.
 

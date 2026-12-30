@@ -81,6 +81,28 @@ def key_exists(key: str) -> bool:
         raise
 
 
+def content_key(digest: str, ext: str) -> str:
+    """Key of a mirrored file, named after its content (SHA-256), so the same file used
+    by many ads is stored once."""
+    return f"files/{digest}{ext}"
+
+
+def copy_object(src: str, dst: str) -> None:
+    """Copy an object inside the bucket (content type included)."""
+    _client().copy_object(Bucket=_bucket(), Key=dst, CopySource={"Bucket": _bucket(), "Key": src})
+
+
+def list_objects(prefix: str):
+    """Yield (key, size) of every object under `prefix`."""
+    for page in _client().get_paginator("list_objects_v2").paginate(Bucket=_bucket(), Prefix=prefix):
+        for obj in page.get("Contents", ()):
+            yield obj["Key"], obj["Size"]
+
+
+def delete_object(key: str) -> None:
+    _client().delete_object(Bucket=_bucket(), Key=key)
+
+
 class RangeNotSatisfiable(Exception):
     """The requested byte range lies outside the object."""
 

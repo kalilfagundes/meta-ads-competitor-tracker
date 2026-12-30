@@ -70,7 +70,8 @@ decisions.
     Page. Pausing tracking ≠ the ad stopped.
 
 - **Media key**: a Creative's object key in storage (Garage/S3/R2) —
-  `media_image_key` / `media_video_key` / `media_thumb_key`. Empty = not mirrored
+  `media_image_key` / `media_video_key` / `media_thumb_key`. Named after the file's
+  content, so Creatives with the same file share one object. Empty = not mirrored
   yet; falls back to Meta's original URL (which expires).
 
 - **Inactive ads** (informally, the "cemetery"): ads that are no longer running.

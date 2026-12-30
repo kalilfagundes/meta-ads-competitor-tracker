@@ -337,9 +337,8 @@ def upsert_ad(conn: psycopg.Connection, company_id: int, page_ref_id: int, run_i
 def update_page_profile(conn: psycopg.Connection, page_ref_id: int, page: NormalizedPage) -> None:
     """Refresh the Page as Meta shows it: picture, like count, categories, profile
     URL. A new picture file drops the mirrored copy of the old one, so
-    `mirror_pending_media` fetches it (under a new storage key, since /media serves
-    objects as immutable). A value Meta didn't send keeps the stored one. The name
-    is `db.update_page_name`'s job."""
+    `mirror_pending_media` fetches it. A value Meta didn't send keeps the stored one.
+    The name is `db.update_page_name`'s job."""
     row = conn.execute(
         "SELECT profile_picture_url, profile_picture_key FROM pages WHERE id = %s",
         (page_ref_id,),
@@ -360,13 +359,6 @@ def update_page_profile(conn: psycopg.Connection, page_ref_id: int, page: Normal
         (url, key, page.profile_uri, page.like_count, page.categories or None, page_ref_id),
     )
     conn.commit()
-
-
-def _media_prefix(ad_archive_id: str, card_key: str) -> str:
-    """Storage key prefix of a card's media, named after the card (not its
-    position: a new card at a reused position must not overwrite another's media)."""
-    digest = hashlib.sha1(card_key.encode("utf-8")).hexdigest()[:12]
-    return f"ads/{ad_archive_id}/{digest}"
 
 
 _CREATIVE_COLUMNS = (
@@ -550,12 +542,23 @@ def _download(session, url: str, dest: Path) -> str:
         resp.close()
 
 
-def mirror_media(session, url: str, key_without_ext: str, compress_video: bool = True,
+def _is_stored(key: str) -> bool:
+    """Whether the file is already there. When storage won't say (a key without
+    permission to list gets a 403 for a missing object), it is uploaded again."""
+    try:
+        return storage.key_exists(key)
+    except Exception:
+        return False
+
+
+def mirror_media(session, url: str, label: str, compress_video: bool = True,
                  image_quality: str = "standard") -> str | None:
-    """Download `url` via `session` and upload it to storage. Returns the key, or None
-    when the file can't be read from Meta; raises StoreFailed when storage refuses
-    it. A video is re-encoded smaller unless `compress_video` is False (Meta's SD
-    file is already small); an image is encoded at `image_quality`."""
+    """Download `url` via `session` and upload it to storage, unless the same file is
+    already there: keys are named after the content (`storage.content_key`), so ads that
+    share a creative share the object. `label` only names it in the log. Returns the
+    key, or None when the file can't be read from Meta; raises StoreFailed when storage
+    refuses it. A video is re-encoded smaller unless `compress_video` is False (Meta's
+    SD file is already small); an image is encoded at `image_quality`."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "media"
         try:
@@ -573,25 +576,32 @@ def mirror_media(session, url: str, key_without_ext: str, compress_video: bool =
         data = None
         ext = detect_extension_from_url(url) or detect_extension_from_content_type(content_type)
         if content_type.startswith("video/"):
-            compressed = _compress_video(path, key_without_ext) if compress_video else None
+            compressed = _compress_video(path, label) if compress_video else None
             if compressed:
                 path, ext, content_type = compressed, ".mp4", "video/mp4"
             else:
                 ext = ext or ".mp4"
         elif content_type.startswith("image/"):
             data = path.read_bytes()  # under MAX_IMAGE_BYTES
-            result = _compress_image(data, key_without_ext, image_quality)
+            result = _compress_image(data, label, image_quality)
             if result:
                 (data, content_type), ext = result, ".webp"
 
-        key = f"{key_without_ext}{ext or '.bin'}"
+        if data is not None:
+            digest = hashlib.sha256(data).hexdigest()
+        else:
+            with path.open("rb") as fh:
+                digest = hashlib.file_digest(fh, "sha256").hexdigest()
+        key = storage.content_key(digest, ext or ".bin")
+        if _is_stored(key):
+            return key
         try:
             if data is not None:
                 storage.upload_bytes(key, data, content_type)
             else:
                 storage.upload_file(key, path, content_type)
         except Exception as exc:
-            logger.warning("upload failed %s: %s", key, exc)
+            logger.warning("upload failed %s (%s): %s", key, label, exc)
             raise StoreFailed(str(exc)) from exc
         return key
 
@@ -615,7 +625,7 @@ class MediaJob:
     row_id: int
     column: str     # the media key column this fills
     url: str
-    key: str        # storage key, without extension
+    label: str      # what it is, for the log
     compress_video: bool = True
     image_quality: str = "standard"
 
@@ -626,7 +636,7 @@ def pending_media(conn: psycopg.Connection, video_quality: str = "standard",
     Page's picture, to be stored at the given qualities."""
     jobs: list[MediaJob] = []
     rows = conn.execute(
-        """SELECT cr.id, cr.card_key, a.ad_archive_id, cr.image_url, cr.video_url, cr.video_sd_url,
+        """SELECT cr.id, a.ad_archive_id, cr.image_url, cr.video_url, cr.video_sd_url,
                   cr.thumbnail_url, cr.media_image_key, cr.media_video_key, cr.media_thumb_key
            FROM creatives cr JOIN ads a ON a.id = cr.ad_id
            WHERE a.last_seen_at > now() - make_interval(days => %s)
@@ -637,7 +647,7 @@ def pending_media(conn: psycopg.Connection, video_quality: str = "standard",
         (_MIRROR_RECENT_DAYS,),
     ).fetchall()
     for r in rows:
-        prefix = _media_prefix(r["ad_archive_id"], r["card_key"] or f"creative-{r['id']}")
+        prefix = f"ads/{r['ad_archive_id']}/{r['id']}"
         for kind, url_col, key_col in (("image", "image_url", "media_image_key"),
                                        ("thumb", "thumbnail_url", "media_thumb_key")):
             if r[url_col] and not r[key_col]:
@@ -688,7 +698,7 @@ def mirror_pending_media(conn: psycopg.Connection, *, make_session,
             with lock:
                 sessions.append(session)
         try:
-            return job, mirror_media(session, job.url, job.key, compress_video=job.compress_video,
+            return job, mirror_media(session, job.url, job.label, compress_video=job.compress_video,
                                      image_quality=job.image_quality), None
         except StoreFailed as exc:
             return job, None, str(exc)

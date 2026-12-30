@@ -7,6 +7,7 @@ the duration tiers, the open-redirect guard, and image compression.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -511,6 +512,7 @@ def test_mirror_streams_video_to_disk_and_uploads_the_file(monkeypatch):
     from tracker.worker import persist
 
     uploads = []
+    monkeypatch.setattr(storage, "key_exists", lambda key: False)
     monkeypatch.setattr(persist, "_compress_video", lambda src, label: None)
     monkeypatch.setattr(storage, "upload_file",
                         lambda key, path, ct: uploads.append((key, path.read_bytes(), ct)))
@@ -519,10 +521,49 @@ def test_mirror_streams_video_to_disk_and_uploads_the_file(monkeypatch):
     session = _FakeSession(resp)
 
     key = persist.mirror_media(session, "https://video.fbcdn.net/x.mp4", "ads/1/0_video")
-    assert key == "ads/1/0_video.mp4"
-    assert uploads == [("ads/1/0_video.mp4", b"v" * 700_000, "video/mp4")]
+    assert key == f"files/{hashlib.sha256(b'v' * 700_000).hexdigest()}.mp4"
+    assert uploads == [(key, b"v" * 700_000, "video/mp4")]
     assert session.calls[0]["stream"] is True
     assert resp.closed and not resp.read_whole_body
+
+
+def test_the_same_file_in_two_ads_is_uploaded_once(monkeypatch):
+    from tracker import storage
+    from tracker.worker import persist
+
+    stored = {}
+    monkeypatch.setattr(persist, "_compress_video", lambda src, label: None)
+    monkeypatch.setattr(storage, "key_exists", lambda key: key in stored)
+
+    def upload(key, path, ct):
+        assert key not in stored
+        stored[key] = path.read_bytes()
+
+    monkeypatch.setattr(storage, "upload_file", upload)
+
+    def mirror(body, ad):
+        return persist.mirror_media(_FakeSession(_FakeResponse(body, "video/mp4")),
+                                    f"https://video.fbcdn.net/{ad}.mp4", f"ads/{ad}/1_video")
+
+    first, again, other = mirror(b"same", 1), mirror(b"same", 2), mirror(b"other", 3)
+    assert first == again != other
+    assert stored == {first: b"same", other: b"other"}
+
+
+def test_mirror_uploads_when_storage_cannot_say_if_the_file_is_there(monkeypatch):
+    from tracker import storage
+    from tracker.worker import persist
+
+    uploads = []
+
+    def forbidden(key):
+        raise RuntimeError("403")
+
+    monkeypatch.setattr(storage, "key_exists", forbidden)
+    monkeypatch.setattr(storage, "upload_bytes", lambda key, data, ct: uploads.append(key))
+    monkeypatch.setattr(persist, "_compress_image", lambda data, label, quality="standard": None)
+    session = _FakeSession(_FakeResponse(b"img", "image/jpeg"))
+    assert [persist.mirror_media(session, "https://scontent.xx.fbcdn.net/a.jpg", "k")] == uploads
 
 
 def test_mirror_skips_media_over_the_cap(monkeypatch):
@@ -802,6 +843,7 @@ def test_mirror_checks_every_redirect_before_following_it(monkeypatch):
     from tracker.worker import persist
 
     uploads = []
+    monkeypatch.setattr(storage, "key_exists", lambda key: False)
     monkeypatch.setattr(storage, "upload_bytes", lambda key, data, ct: uploads.append(key))
     monkeypatch.setattr(persist, "_compress_image", lambda data, label, quality="standard": None)
     # a redirect out of the CDN is refused before it is requested
@@ -811,7 +853,7 @@ def test_mirror_checks_every_redirect_before_following_it(monkeypatch):
     # a redirect within the CDN is followed
     session = _ScriptedSession(_RedirectResponse("https://scontent.yy.fbcdn.net/b.jpg"),
                                _FakeResponse(b"img", "image/jpeg"))
-    assert persist.mirror_media(session, "https://scontent.xx.fbcdn.net/a.jpg", "k") == "k.jpg"
+    assert persist.mirror_media(session, "https://scontent.xx.fbcdn.net/a.jpg", "k") == uploads[0]
     assert session.urls[-1] == "https://scontent.yy.fbcdn.net/b.jpg"
 
 
@@ -822,6 +864,7 @@ def test_mirror_reports_a_file_the_storage_refused(monkeypatch):
     def refuse(*a):
         raise RuntimeError("AccessDenied")
 
+    monkeypatch.setattr(storage, "key_exists", lambda key: False)
     monkeypatch.setattr(storage, "upload_bytes", refuse)
     monkeypatch.setattr(persist, "_compress_image", lambda data, label, quality="standard": None)
     session = _ScriptedSession(_FakeResponse(b"img", "image/jpeg"))
